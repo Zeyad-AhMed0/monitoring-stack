@@ -1,0 +1,51 @@
+---
+# ============================================================================
+# monitoring.yml — Full install/reconcile of the Monitoring & Observability stack
+#
+# Usage:
+#   ansible-playbook -i inventories/production/hosts.ini playbooks/monitoring.yml
+#   ansible-playbook -i inventories/dev/hosts.ini playbooks/monitoring.yml
+#
+# Idempotent: safe to re-run any time. Each role only changes what has drifted
+# from the desired state (Helm releases are upgraded in-place, not reinstalled;
+# namespace/dashboard/alert manifests use kubernetes.core.k8s which diffs
+# against the live cluster state).
+# ============================================================================
+- name: Deploy Monitoring & Observability stack
+  hosts: management
+  become: false
+  gather_facts: true
+
+  roles:
+    - role: prerequisites
+      tags: [prerequisites]
+
+    - role: helm
+      tags: [helm]
+
+    - role: namespace
+      tags: [namespace]
+
+    - role: prometheus
+      tags: [prometheus, kube-prometheus-stack]
+
+    - role: grafana
+      tags: [grafana]
+
+    - role: loki
+      tags: [loki]
+
+    - role: alloy
+      tags: [alloy]
+
+    - role: alertmanager
+      tags: [alertmanager]
+
+    - role: dashboards
+      tags: [dashboards]
+
+    - role: alerts
+      tags: [alerts]
+
+    - role: verification
+      tags: [verification, verify]

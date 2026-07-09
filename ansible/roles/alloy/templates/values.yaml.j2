@@ -1,0 +1,73 @@
+# ============================================================================
+# RENDERED BY ANSIBLE — do not edit directly, edit group_vars instead.
+# Source template: roles/alloy/templates/values.yaml.j2
+# Environment: {{ env_name | default('production') }}
+# ============================================================================
+alloy:
+  configMap:
+    content: |
+      discovery.kubernetes "pods" {
+        role = "pod"
+      }
+
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_node_name"]
+          target_label  = "node"
+        }
+      }
+
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pods.output
+        forward_to = [loki.write.default.receiver]
+      }
+
+      loki.write "default" {
+        endpoint {
+          url = "http://{{ loki_release_name }}-gateway.{{ monitoring_namespace }}.svc.cluster.local/loki/api/v1/push"
+        }
+      }
+
+  mounts:
+    varlog: {{ alloy_mounts_varlog | lower }}
+    dockercontainers: {{ alloy_mounts_dockercontainers | lower }}
+
+  resources:
+    requests:
+      cpu: {{ alloy_cpu_request }}
+      memory: {{ alloy_memory_request }}
+    limits:
+      cpu: {{ alloy_cpu_limit }}
+      memory: {{ alloy_memory_limit }}
+
+controller:
+  type: daemonset
+{% if alloy_toleration_control_plane %}
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+    # Same real-cluster finding as the node-exporter toleration in the
+    # prometheus role's values template — the "master" key is also present
+    # on this kubeadm cluster's control-plane taint. See docs/CHANGELOG-v2.md.
+    - key: node-role.kubernetes.io/master
+      operator: Exists
+      effect: NoSchedule
+{% endif %}
+
+rbac:
+  create: {{ alloy_rbac_create | lower }}

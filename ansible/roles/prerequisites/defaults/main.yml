@@ -1,0 +1,12 @@
+---
+prerequisites_kubectl_version: "v1.30.0"
+prerequisites_required_packages:
+  - git
+  - curl
+  - jq
+  - vim
+  - bash-completion
+  - unzip
+  - tar
+  - wget
+prerequisites_check_python_kubernetes_lib: true   # required by kubernetes.core collection modules used in later roles

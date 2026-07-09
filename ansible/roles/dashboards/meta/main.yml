@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  role_name: dashboards
+  description: Downloads and applies Grafana dashboards as auto-loaded ConfigMaps
+  author: "بشمهندس زياد أحمد دردير"
+  license: MIT
+  min_ansible_version: "2.15"
+dependencies: []

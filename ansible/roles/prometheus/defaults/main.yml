@@ -1,0 +1,8 @@
+---
+prometheus_service_monitor_selector_nil_uses_helm_values: false
+prometheus_pod_monitor_selector_nil_uses_helm_values: false
+prometheus_rule_selector_nil_uses_helm_values: false
+prometheus_kube_controller_manager_enabled: false
+prometheus_kube_scheduler_enabled: false
+prometheus_kube_etcd_enabled: false
+prometheus_kube_proxy_enabled: true

@@ -1,0 +1,26 @@
+---
+# ============================================================================
+# Role: helm
+# Adds/updates the Helm chart repositories this project depends on.
+# This is the ONLY role that touches `helm repo *` — every other role
+# (prometheus, grafana, loki, alloy) only runs `helm install/upgrade`.
+# Idempotent: `helm repo add` is naturally idempotent (no-op if it already
+# exists with the same URL); `helm repo update` always runs to keep the
+# local chart index fresh.
+# ============================================================================
+
+- name: Add required Helm repositories
+  kubernetes.core.helm_repository:
+    name: "{{ item.name }}"
+    repo_url: "{{ item.url }}"
+    state: present
+  loop: "{{ helm_repositories }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: helm_repo_add_result
+
+- name: Update Helm repository indexes
+  ansible.builtin.command: helm repo update
+  changed_when: "'Update Complete' in helm_repo_update.stdout"
+  register: helm_repo_update
+  when: helm_repo_update_always or helm_repo_add_result.changed

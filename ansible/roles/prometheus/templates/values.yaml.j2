@@ -1,0 +1,168 @@
+# ============================================================================
+# RENDERED BY ANSIBLE — do not edit directly, edit group_vars instead.
+# Source template: roles/prometheus/templates/values.yaml.j2
+# Environment: {{ env_name | default('production') }}
+# ============================================================================
+fullnameOverride: "{{ kube_prometheus_stack_release_name }}"
+
+prometheus:
+  prometheusSpec:
+    replicas: {{ prometheus_replicas }}
+    retention: {{ prometheus_retention }}
+    retentionSize: "{{ prometheus_retention_size }}"
+
+    resources:
+      requests:
+        cpu: {{ prometheus_cpu_request }}
+        memory: {{ prometheus_memory_request }}
+      limits:
+        cpu: {{ prometheus_cpu_limit }}
+        memory: {{ prometheus_memory_limit }}
+
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: {{ storage_class_name }}
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: {{ prometheus_storage_size }}
+
+    serviceMonitorSelectorNilUsesHelmValues: {{ prometheus_service_monitor_selector_nil_uses_helm_values | lower }}
+    podMonitorSelectorNilUsesHelmValues: {{ prometheus_pod_monitor_selector_nil_uses_helm_values | lower }}
+    ruleSelectorNilUsesHelmValues: {{ prometheus_rule_selector_nil_uses_helm_values | lower }}
+
+    externalLabels:
+      cluster: "{{ prometheus_cluster_label }}"
+      environment: "{{ env_name | default('production') }}"
+
+  # Service exposure — NodePort by default because no LoadBalancer/Ingress
+  # integration is confirmed working on the real cluster yet (see
+  # docs/CHANGELOG-v2.md). Set prometheus_service_type back to ClusterIP
+  # once you're accessing exclusively through an Ingress.
+  service:
+    type: {{ prometheus_service_type }}
+{% if prometheus_service_type == 'NodePort' %}
+    nodePort: {{ prometheus_nodeport }}
+{% endif %}
+
+alertmanager:
+  alertmanagerSpec:
+    replicas: {{ alertmanager_replicas }}
+    resources:
+      requests:
+        cpu: {{ alertmanager_cpu_request }}
+        memory: {{ alertmanager_memory_request }}
+      limits:
+        cpu: {{ alertmanager_cpu_limit }}
+        memory: {{ alertmanager_memory_limit }}
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: {{ storage_class_name }}
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: {{ alertmanager_storage_size }}
+  # Actual routing config is applied separately as a Secret by the alertmanager role —
+  # this stays empty here so kube-prometheus-stack doesn't overwrite it on every upgrade.
+  config: {}
+  service:
+    type: {{ alertmanager_service_type }}
+{% if alertmanager_service_type == 'NodePort' %}
+    nodePort: {{ alertmanager_nodeport }}
+{% endif %}
+
+grafana:
+  enabled: true
+  adminUser: "{{ grafana_admin_user }}"
+  adminPassword: "{{ grafana_admin_password }}"
+
+  persistence:
+    enabled: true
+    storageClassName: {{ storage_class_name }}
+    accessModes: ["ReadWriteOnce"]
+    size: {{ grafana_storage_size }}
+
+  resources:
+    requests:
+      cpu: {{ grafana_cpu_request }}
+      memory: {{ grafana_memory_request }}
+    limits:
+      cpu: {{ grafana_cpu_limit }}
+      memory: {{ grafana_memory_limit }}
+
+  service:
+    type: {{ grafana_service_type }}
+{% if grafana_service_type == 'NodePort' %}
+    nodePort: {{ grafana_nodeport }}
+{% endif %}
+
+  ingress:
+    enabled: {{ grafana_ingress_enabled | lower }}
+{% if grafana_ingress_enabled %}
+    ingressClassName: {{ grafana_ingress_class }}
+    hosts:
+      - {{ grafana_ingress_host }}
+    path: /
+{% endif %}
+
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+    datasources:
+      enabled: true
+
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      url: http://{{ loki_release_name }}-gateway.{{ monitoring_namespace }}.svc.cluster.local
+      access: proxy
+      isDefault: false
+
+nodeExporter:
+  enabled: true
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 30Mi
+    limits:
+      cpu: 100m
+      memory: 50Mi
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+    # Older kubeadm versions taint the control-plane node with the "master"
+    # key instead of (or in addition to) "control-plane". Confirmed present
+    # on the real cluster — without this second toleration, node-exporter
+    # silently never schedules on the control-plane node and you lose host
+    # metrics for it with no obvious error. See docs/CHANGELOG-v2.md.
+    - key: node-role.kubernetes.io/master
+      operator: Exists
+      effect: NoSchedule
+
+kubeStateMetrics:
+  enabled: true
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+
+kubeControllerManager:
+  enabled: {{ prometheus_kube_controller_manager_enabled | lower }}
+kubeScheduler:
+  enabled: {{ prometheus_kube_scheduler_enabled | lower }}
+kubeEtcd:
+  enabled: {{ prometheus_kube_etcd_enabled | lower }}
+kubeProxy:
+  enabled: {{ prometheus_kube_proxy_enabled | lower }}

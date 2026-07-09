@@ -1,0 +1,8 @@
+---
+- name: kubectl installed
+  ansible.builtin.debug:
+    msg: "kubectl installed/updated to {{ prerequisites_kubectl_version }}"
+
+- name: helm installed
+  ansible.builtin.debug:
+    msg: "Helm installed successfully"

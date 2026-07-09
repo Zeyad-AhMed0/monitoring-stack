@@ -1,0 +1,98 @@
+# ============================================================================
+# RENDERED BY ANSIBLE — do not edit directly, edit group_vars/role defaults instead.
+# ============================================================================
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ alerts_rule_name }}
+  namespace: {{ monitoring_namespace }}
+  labels:
+    release: {{ kube_prometheus_stack_release_name }}
+spec:
+  groups:
+    - name: node-health
+      rules:
+        - alert: HighNodeCPU
+          expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > {{ alerts_high_cpu_threshold }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High CPU on {{ '{{' }} $labels.instance {{ '}}' }}"
+            description: "CPU usage above {{ alerts_high_cpu_threshold }}% for 5 minutes."
+
+        - alert: HighNodeMemory
+          expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > {{ alerts_high_memory_threshold }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High memory usage on {{ '{{' }} $labels.instance {{ '}}' }}"
+            description: "Memory usage above {{ alerts_high_memory_threshold }}% for 5 minutes."
+
+        - alert: NodeNotReady
+          expr: kube_node_status_condition{condition="Ready", status="true"} == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Node {{ '{{' }} $labels.node {{ '}}' }} is NotReady"
+            description: "Node has not reported Ready status for 2 minutes."
+
+        - alert: NodeDiskFull
+          expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) * 100 < {{ alerts_disk_full_threshold }}
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Disk almost full on {{ '{{' }} $labels.instance {{ '}}' }}"
+            description: "Less than {{ alerts_disk_full_threshold }}% free space remaining."
+
+    - name: workload-health
+      rules:
+        - alert: PodCrashLoopBackOff
+          expr: increase(kube_pod_container_status_restarts_total[15m]) > {{ alerts_crashloop_restart_count }}
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Pod {{ '{{' }} $labels.namespace {{ '}}' }}/{{ '{{' }} $labels.pod {{ '}}' }} is crash-looping"
+            description: "Restarted more than {{ alerts_crashloop_restart_count }} times in 15 minutes."
+
+        - alert: PodOOMKilled
+          expr: kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Pod {{ '{{' }} $labels.namespace {{ '}}' }}/{{ '{{' }} $labels.pod {{ '}}' }} was OOMKilled"
+            description: "Container exceeded its memory limit and was killed."
+
+    - name: monitoring-stack-health
+      rules:
+        - alert: PrometheusTargetDown
+          expr: up == 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Scrape target down: {{ '{{' }} $labels.job {{ '}}' }}"
+            description: "Prometheus has failed to scrape this target for 5 minutes."
+
+        - alert: LokiRequestErrors
+          expr: sum(rate(loki_request_duration_seconds_count{status_code=~"5.."}[5m])) by (route) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Loki returning 5xx errors on route {{ '{{' }} $labels.route {{ '}}' }}"
+            description: "Check Loki pod logs and PVC disk usage."
+
+        - alert: ApplicationDown
+          expr: up{job=~"{{ alerts_app_job_label_regex }}"} == 0
+          for: 3m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Application target {{ '{{' }} $labels.instance {{ '}}' }} is down"
+            description: "The application's /metrics endpoint has not responded for 3 minutes."

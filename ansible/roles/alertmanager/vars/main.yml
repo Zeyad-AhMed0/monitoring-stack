@@ -1,0 +1,3 @@
+---
+alertmanager_secret_name: "alertmanager-{{ kube_prometheus_stack_release_name }}-kube-prometheus-stack-alertmanager"
+alertmanager_config_rendered_path: "/tmp/alertmanager-config-{{ env_name | default('production') }}.yaml"

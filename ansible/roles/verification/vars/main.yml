@@ -1,0 +1,5 @@
+---
+verification_expected_helm_releases:
+  - "{{ kube_prometheus_stack_release_name }}"
+  - "{{ loki_release_name }}"
+  - "{{ alloy_release_name }}"

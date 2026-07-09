@@ -1,0 +1,2 @@
+---
+loki_values_rendered_path: "/tmp/loki-values-{{ env_name | default('production') }}.yaml"

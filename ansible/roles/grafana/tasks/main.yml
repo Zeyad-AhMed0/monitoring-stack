@@ -1,0 +1,85 @@
+---
+# ============================================================================
+# Role: grafana
+# Grafana itself is deployed as part of the kube-prometheus-stack release
+# (see the `prometheus` role) — this role owns everything that happens
+# AFTER that Helm install: readiness confirmation and datasource health
+# checks. Keeping this separate from the `prometheus` role matches the
+# requested role layout and keeps "did the chart install" concerns separate
+# from "is Grafana actually usable" concerns.
+# ============================================================================
+
+- name: Wait for Grafana pod to become Ready
+  kubernetes.core.k8s_info:
+    kind: Pod
+    namespace: "{{ monitoring_namespace }}"
+    label_selectors:
+      - "app.kubernetes.io/name=grafana"
+  register: grafana_pods
+  until: >
+    grafana_pods.resources | length > 0 and
+    grafana_pods.resources | map(attribute='status.phase') | list | unique == ['Running']
+  retries: "{{ (grafana_ready_timeout | int / 10) | int }}"
+  delay: 10
+  when: grafana_wait_for_ready
+
+- name: Retrieve Grafana admin password (as actually deployed, for operator reference)
+  ansible.builtin.command: >
+    kubectl get secret {{ grafana_service_name }}
+    -n {{ monitoring_namespace }}
+    -o jsonpath='{.data.admin-password}'
+  register: grafana_admin_secret_b64
+  changed_when: false
+
+- name: Show how to reach Grafana
+  ansible.builtin.debug:
+    msg:
+      - "Grafana service: {{ grafana_service_name }}.{{ monitoring_namespace }}.svc.cluster.local"
+      - "Port-forward for quick access: kubectl port-forward -n {{ monitoring_namespace }} svc/{{ grafana_service_name }} 3000:80"
+      - "Admin user: {{ grafana_admin_user }}"
+
+- name: Port-forward Grafana temporarily to verify datasources (background, self-terminating)
+  ansible.builtin.shell: |
+    kubectl port-forward -n {{ monitoring_namespace }} svc/{{ grafana_service_name }} 30000:80 >/tmp/grafana-pf.log 2>&1 &
+    echo $! > /tmp/grafana-pf.pid
+    sleep 3
+  args:
+    executable: /bin/bash
+  when: grafana_datasource_check_enabled
+  changed_when: false
+
+- name: Check Prometheus datasource health via Grafana API
+  ansible.builtin.uri:
+    url: "http://localhost:30000/api/datasources/name/Prometheus/health"
+    method: GET
+    user: "{{ grafana_admin_user }}"
+    password: "{{ grafana_admin_password }}"
+    force_basic_auth: true
+    status_code: [200, 400]
+  register: prometheus_datasource_health
+  when: grafana_datasource_check_enabled
+  ignore_errors: true
+
+- name: Check Loki datasource health via Grafana API
+  ansible.builtin.uri:
+    url: "http://localhost:30000/api/datasources/name/Loki/health"
+    method: GET
+    user: "{{ grafana_admin_user }}"
+    password: "{{ grafana_admin_password }}"
+    force_basic_auth: true
+    status_code: [200, 400]
+  register: loki_datasource_health
+  when: grafana_datasource_check_enabled
+  ignore_errors: true
+
+- name: Kill the temporary port-forward
+  ansible.builtin.shell: kill $(cat /tmp/grafana-pf.pid) 2>/dev/null || true
+  when: grafana_datasource_check_enabled
+  changed_when: false
+
+- name: Report datasource health results
+  ansible.builtin.debug:
+    msg:
+      - "Prometheus datasource: {{ prometheus_datasource_health.json.status | default('check skipped or failed - verify manually') }}"
+      - "Loki datasource: {{ loki_datasource_health.json.status | default('check skipped or failed - verify manually') }}"
+  when: grafana_datasource_check_enabled

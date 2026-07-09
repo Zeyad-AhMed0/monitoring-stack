@@ -1,0 +1,2 @@
+---
+grafana_service_name: "{{ kube_prometheus_stack_release_name }}-grafana"

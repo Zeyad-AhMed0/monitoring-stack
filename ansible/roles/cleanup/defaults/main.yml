@@ -1,0 +1,7 @@
+---
+cleanup_helm_releases:
+  - "{{ alloy_release_name }}"
+  - "{{ loki_release_name }}"
+  - "{{ kube_prometheus_stack_release_name }}"
+# ^ Reverse dependency order: Alloy first (consumer), then Loki, then the
+# Prometheus stack (which owns the namespace's most complex resources) last.

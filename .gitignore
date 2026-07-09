@@ -1,0 +1,18 @@
+# Rendered values files (contain resolved secrets from vault at runtime)
+/tmp/*-values-*.yaml
+/tmp/alertmanager-config-*.yaml
+
+# Ansible Vault-encrypted secrets — keep encrypted files, ignore any plaintext scratch copies
+*.vault.yml.dec
+ansible/group_vars/*/vault.yml.dec
+
+# Local kubeconfig copies if ever placed inside the repo by mistake
+kubeconfig*
+*.kubeconfig
+
+# Python
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store

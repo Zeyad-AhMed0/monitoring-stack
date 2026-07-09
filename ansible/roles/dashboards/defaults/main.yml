@@ -1,0 +1,4 @@
+---
+# dashboards to import — overridable per environment. Defaults inherit
+# grafana_dashboard_ids from group_vars/all.yml but can be extended here.
+dashboards_import_enabled: true

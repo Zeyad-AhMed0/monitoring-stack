@@ -1,0 +1,34 @@
+---
+# ============================================================================
+# Role: alertmanager
+# Renders the Alertmanager routing config from variables and applies it as
+# the Secret the kube-prometheus-stack chart expects, WITHOUT going through
+# `helm upgrade` for this — Alertmanager hot-reloads its config from the
+# mounted Secret, so a plain Secret update (kubernetes.core.k8s) is faster
+# and avoids an unnecessary Prometheus/Grafana redeploy just to change a
+# Slack channel.
+# ============================================================================
+
+- name: Render Alertmanager configuration from templates
+  ansible.builtin.template:
+    src: alertmanager.yaml.j2
+    dest: "{{ alertmanager_config_rendered_path }}"
+    mode: "0600"
+
+- name: Apply Alertmanager routing config as a Kubernetes Secret
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: "{{ alertmanager_secret_name }}"
+        namespace: "{{ monitoring_namespace }}"
+      type: Opaque
+      stringData:
+        alertmanager.yaml: "{{ lookup('file', alertmanager_config_rendered_path) }}"
+  register: alertmanager_secret_result
+
+- name: Report whether Alertmanager config changed
+  ansible.builtin.debug:
+    msg: "Alertmanager config {{ 'updated' if alertmanager_secret_result.changed else 'unchanged' }} — hot-reloads within ~1 minute, no restart needed."

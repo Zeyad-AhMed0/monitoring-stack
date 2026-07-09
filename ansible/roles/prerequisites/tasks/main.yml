@@ -1,0 +1,91 @@
+---
+# ============================================================================
+# Role: prerequisites
+# Ensures the Management VM has every tool Ansible/Helm need before any
+# Helm-orchestration role runs. Fully idempotent — every task checks current
+# state before changing anything.
+# ============================================================================
+
+- name: Install base OS packages
+  ansible.builtin.package:
+    name: "{{ prerequisites_required_packages }}"
+    state: present
+  become: true
+
+- name: Check if kubectl is already installed at the expected version
+  ansible.builtin.command: kubectl version --client -o json
+  register: kubectl_check
+  changed_when: false
+  failed_when: false
+
+- name: Download kubectl binary
+  ansible.builtin.get_url:
+    url: "{{ prerequisites_kubectl_url }}"
+    dest: /tmp/kubectl
+    mode: "0755"
+  when: kubectl_check.rc != 0 or (prerequisites_kubectl_version not in (kubectl_check.stdout | default('')))
+
+- name: Install kubectl to /usr/local/bin
+  ansible.builtin.copy:
+    src: /tmp/kubectl
+    dest: /usr/local/bin/kubectl
+    mode: "0755"
+    remote_src: true
+  become: true
+  when: kubectl_check.rc != 0 or (prerequisites_kubectl_version not in (kubectl_check.stdout | default('')))
+  notify: kubectl installed
+
+- name: Check if Helm is already installed
+  ansible.builtin.command: helm version --short
+  register: helm_check
+  changed_when: false
+  failed_when: false
+
+- name: Install Helm via official install script
+  ansible.builtin.shell: |
+    curl -fsSL -o /tmp/get_helm.sh {{ prerequisites_helm_install_script_url }}
+    chmod +x /tmp/get_helm.sh
+    /tmp/get_helm.sh
+  become: true
+  when: helm_check.rc != 0
+  notify: helm installed
+
+- name: Ensure pip and PyYAML are present (needed for the kubernetes python library)
+  ansible.builtin.package:
+    name:
+      - python3-pip
+      - python3-yaml    # field-confirmed fix: without this, kubernetes.core.* tasks fail with "No module named yaml" on minimal CentOS/Amazon Linux images — pip's kubernetes package doesn't reliably pull in a working PyYAML on every distro, so install it via the OS package manager explicitly rather than relying on that transitive dependency. See docs/CHANGELOG-v2.md.
+    state: present
+  become: true
+  when: prerequisites_check_python_kubernetes_lib
+
+- name: Ensure the 'kubernetes' python library is installed (required by kubernetes.core Ansible modules)
+  ansible.builtin.pip:
+    name: kubernetes
+    state: present
+  when: prerequisites_check_python_kubernetes_lib
+
+- name: Ensure the kubernetes.core Ansible collection is installed
+  community.general.ansible_galaxy_install:
+    type: collection
+    name: kubernetes.core
+  become: false
+  ignore_errors: true   # some sandboxed CI runners pre-bundle collections read-only; don't hard-fail the whole run over this
+
+- name: Verify kubeconfig exists (this role does NOT create it — see docs/03-cluster-access.md)
+  ansible.builtin.stat:
+    path: "{{ ansible_env.HOME }}/.kube/config"
+  register: kubeconfig_stat
+
+- name: Fail early with a clear message if kubeconfig is missing
+  ansible.builtin.fail:
+    msg: >
+      No kubeconfig found at {{ ansible_env.HOME }}/.kube/config.
+      Place the cluster's kubeconfig there before running playbooks/monitoring.yml
+      (see docs/03-cluster-access.md).
+  when: not kubeconfig_stat.stat.exists
+
+- name: Confirm cluster connectivity
+  ansible.builtin.command: kubectl cluster-info
+  register: cluster_info_check
+  changed_when: false

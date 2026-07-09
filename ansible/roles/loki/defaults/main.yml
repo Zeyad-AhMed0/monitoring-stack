@@ -1,0 +1,7 @@
+---
+loki_auth_enabled: false
+loki_replication_factor: 1
+loki_deployment_mode: SingleBinary
+loki_reject_old_samples: true
+loki_reject_old_samples_max_age: "168h"
+loki_gateway_enabled: true

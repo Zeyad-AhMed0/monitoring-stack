@@ -1,0 +1,18 @@
+---
+# ============================================================================
+# verify.yml — Standalone verification, no changes made to the cluster
+#
+# Usage:
+#   ansible-playbook -i inventories/production/hosts.ini playbooks/verify.yml
+#
+# Read-only — never installs/upgrades anything. Useful for CI pipelines,
+# post-incident checks, or a quick daily health check.
+# ============================================================================
+- name: Verify Monitoring & Observability stack health
+  hosts: management
+  become: false
+  gather_facts: false
+
+  roles:
+    - role: verification
+      tags: [verification, verify]

@@ -1,0 +1,65 @@
+---
+# ============================================================================
+# Role: cleanup
+# Uninstalls Helm releases in reverse dependency order. Namespace and PVC
+# deletion are OFF by default (cleanup_delete_namespace / cleanup_delete_pvcs
+# in group_vars/all.yml) — this role never deletes data unless explicitly
+# told to via -e on the command line, per playbooks/uninstall.yml's
+# confirmation prompt.
+# ============================================================================
+
+- name: Uninstall Helm releases (reverse dependency order)
+  kubernetes.core.helm:
+    name: "{{ item }}"
+    release_namespace: "{{ monitoring_namespace }}"
+    state: absent
+    wait: true
+    timeout: "5m0s"
+  loop: "{{ cleanup_helm_releases }}"
+  loop_control:
+    label: "{{ item }}"
+  register: cleanup_helm_result
+  ignore_errors: true   # a release that was never installed shouldn't fail the whole cleanup
+
+- name: Report Helm uninstall results
+  ansible.builtin.debug:
+    msg: "{{ item.item }}: {{ 'removed' if item.changed else 'was not installed / already absent' }}"
+  loop: "{{ cleanup_helm_result.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: List remaining PVCs (informational — not deleted unless cleanup_delete_pvcs is true)
+  kubernetes.core.k8s_info:
+    kind: PersistentVolumeClaim
+    namespace: "{{ monitoring_namespace }}"
+  register: cleanup_remaining_pvcs
+
+- name: Show remaining PVCs
+  ansible.builtin.debug:
+    msg: "Remaining PVCs (data preserved): {{ cleanup_remaining_pvcs.resources | map(attribute='metadata.name') | list }}"
+  when: cleanup_remaining_pvcs.resources | length > 0
+
+- name: Delete PVCs (DESTRUCTIVE — only if explicitly requested)
+  kubernetes.core.k8s:
+    kind: PersistentVolumeClaim
+    namespace: "{{ monitoring_namespace }}"
+    name: "{{ item.metadata.name }}"
+    state: absent
+  loop: "{{ cleanup_remaining_pvcs.resources }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+  when: cleanup_delete_pvcs | bool
+
+- name: Delete the monitoring namespace (DESTRUCTIVE — only if explicitly requested)
+  kubernetes.core.k8s:
+    kind: Namespace
+    name: "{{ monitoring_namespace }}"
+    state: absent
+  when: cleanup_delete_namespace | bool
+
+- name: Cleanup summary
+  ansible.builtin.debug:
+    msg: >
+      Cleanup complete. Namespace deleted: {{ cleanup_delete_namespace | bool }}.
+      PVCs deleted: {{ cleanup_delete_pvcs | bool }}.
+      {{ 'Data was PRESERVED — re-run with -e cleanup_delete_pvcs=true to remove it.' if not (cleanup_delete_pvcs | bool) else '' }}

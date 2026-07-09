@@ -1,0 +1,2 @@
+---
+prometheus_values_rendered_path: "/tmp/kps-values-{{ env_name | default('production') }}.yaml"

@@ -1,0 +1,53 @@
+---
+# ============================================================================
+# Role: loki
+# Renders values.yaml and installs/upgrades the Loki Helm release.
+# ============================================================================
+
+- name: Render Loki values.yaml from templates
+  ansible.builtin.template:
+    src: values.yaml.j2
+    dest: "{{ loki_values_rendered_path }}"
+    mode: "0600"
+
+- name: Install or upgrade Loki
+  kubernetes.core.helm:
+    name: "{{ loki_release_name }}"
+    chart_ref: "{{ loki_chart_repo }}/{{ loki_chart_name }}"
+    chart_version: "{{ loki_chart_version }}"
+    release_namespace: "{{ monitoring_namespace }}"
+    create_namespace: false
+    values_files:
+      - "{{ loki_values_rendered_path }}"
+    atomic: true
+    wait: true
+    timeout: "10m0s"
+  register: loki_helm_result
+
+- name: Confirm all monitoring pods are genuinely Ready (retry-based, field-tested on the real cluster)
+  ansible.builtin.command: >
+    kubectl wait pod
+    --for=condition=Ready
+    --all
+    -n {{ monitoring_namespace }}
+    --timeout=300s
+  register: loki_pod_wait
+  changed_when: false
+  retries: 3
+  delay: 30
+  until: loki_pod_wait.rc == 0
+
+- name: Wait for Loki gateway to answer /ready
+  ansible.builtin.uri:
+    url: "http://{{ loki_release_name }}-gateway.{{ monitoring_namespace }}.svc.cluster.local/ready"
+    status_code: 200
+  register: loki_ready_check
+  until: loki_ready_check.status == 200
+  retries: 12
+  delay: 10
+  delegate_to: localhost
+  ignore_errors: true   # informational only — the k8s Service DNS name may not resolve from the Management VM depending on network setup; real readiness was already confirmed by `wait: true` above
+
+- name: Report Loki release status
+  ansible.builtin.debug:
+    msg: "Loki release '{{ loki_release_name }}' status: {{ loki_helm_result.status.status | default('unchanged') }}"

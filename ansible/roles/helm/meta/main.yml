@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  role_name: helm
+  description: Manages Helm chart repositories used by the monitoring stack
+  author: "بشمهندس زياد أحمد دردير"
+  license: MIT
+  min_ansible_version: "2.15"
+dependencies: []

@@ -1,0 +1,73 @@
+# ============================================================================
+# Grafana Alloy — Production values (log shipping: Pods -> Loki)
+# Chart: grafana/alloy
+# Namespace: monitoring
+# ============================================================================
+
+alloy:
+  configMap:
+    content: |
+      // Discovers every pod on the node via the Kubernetes API
+      discovery.kubernetes "pods" {
+        role = "pod"
+      }
+
+      // Filters discovery down to only pods actually scheduled on THIS node,
+      // since Alloy runs as a DaemonSet and should only read local log files
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_node_name"]
+          target_label  = "node"
+        }
+      }
+
+      // Tails the actual container log files on the node's filesystem
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pods.output
+        forward_to = [loki.write.default.receiver]
+      }
+
+      // Pushes batched log lines to the Loki gateway Service
+      loki.write "default" {
+        endpoint {
+          url = "http://loki-gateway.monitoring.svc.cluster.local/loki/api/v1/push"
+          // CHANGE the host above to match whatever your Loki release/gateway Service is actually named
+        }
+      }
+
+  # Mounts required to read container logs and the CRI runtime's metadata
+  mounts:
+    varlog: true
+    dockercontainers: true
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+
+controller:
+  type: daemonset       # Must be DaemonSet — Alloy needs to run on every node to read that node's local log files
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane   # So control-plane pod logs are collected too
+      operator: Exists
+      effect: NoSchedule
+
+rbac:
+  create: true           # Alloy needs ClusterRole read access to Pods/Nodes for the discovery.kubernetes block above

@@ -1,0 +1,6 @@
+---
+alerts_high_cpu_threshold: 85
+alerts_high_memory_threshold: 90
+alerts_disk_full_threshold: 10
+alerts_crashloop_restart_count: 3
+alerts_app_job_label_regex: ".*app.*"

@@ -1,0 +1,67 @@
+# ============================================================================
+# RENDERED BY ANSIBLE — do not edit directly, edit group_vars instead.
+# Source template: roles/loki/templates/values.yaml.j2
+# Environment: {{ env_name | default('production') }}
+# ============================================================================
+loki:
+  auth_enabled: {{ loki_auth_enabled | lower }}
+
+  commonConfig:
+    replication_factor: {{ loki_replication_factor }}
+
+  storage:
+    type: filesystem
+
+  limits_config:
+    retention_period: {{ loki_retention_period }}
+    ingestion_rate_mb: {{ loki_ingestion_rate_mb }}
+    ingestion_burst_size_mb: {{ loki_ingestion_burst_size_mb }}
+    max_query_series: 5000
+    reject_old_samples: {{ loki_reject_old_samples | lower }}
+    reject_old_samples_max_age: {{ loki_reject_old_samples_max_age }}
+
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
+
+deploymentMode: {{ loki_deployment_mode }}
+
+singleBinary:
+  replicas: 1
+  resources:
+    requests:
+      cpu: {{ loki_cpu_request }}
+      memory: {{ loki_memory_request }}
+    limits:
+      cpu: {{ loki_cpu_limit }}
+      memory: {{ loki_memory_limit }}
+  persistence:
+    enabled: true
+    storageClass: {{ storage_class_name }}
+    size: {{ loki_storage_size }}
+
+backend:
+  replicas: 0
+read:
+  replicas: 0
+write:
+  replicas: 0
+
+gateway:
+  enabled: {{ loki_gateway_enabled | lower }}
+  replicas: 1
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
+  service:
+    type: {{ loki_service_type | default('ClusterIP') }}
+{% if loki_service_type is defined and loki_service_type == 'NodePort' %}
+    nodePort: {{ loki_nodeport }}
+{% endif %}
+
+test:
+  enabled: false

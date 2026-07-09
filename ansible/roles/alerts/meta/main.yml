@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  role_name: alerts
+  description: Renders and applies the custom PrometheusRule alert rules for the monitoring stack
+  author: "بشمهندس زياد أحمد دردير"
+  license: MIT
+  min_ansible_version: "2.15"
+dependencies: []

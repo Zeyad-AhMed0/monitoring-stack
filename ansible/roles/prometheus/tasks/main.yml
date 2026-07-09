@@ -1,0 +1,53 @@
+---
+# ============================================================================
+# Role: prometheus
+# Renders values.yaml from group_vars, then installs/upgrades the
+# kube-prometheus-stack Helm release. This single release provides
+# Prometheus, Grafana, Alertmanager, node-exporter, and kube-state-metrics —
+# hence one role covering all of them at the Helm layer (the `grafana` role
+# handles POST-install Grafana concerns like dashboard/datasource wiring that
+# depend on Loki already existing).
+# ============================================================================
+
+- name: Render kube-prometheus-stack values.yaml from templates
+  ansible.builtin.template:
+    src: values.yaml.j2
+    dest: "{{ prometheus_values_rendered_path }}"
+    mode: "0600"
+  register: prometheus_values_render
+
+- name: Install or upgrade kube-prometheus-stack
+  kubernetes.core.helm:
+    name: "{{ kube_prometheus_stack_release_name }}"
+    chart_ref: "{{ kube_prometheus_stack_chart_repo }}/{{ kube_prometheus_stack_chart_name }}"
+    chart_version: "{{ kube_prometheus_stack_chart_version }}"
+    release_namespace: "{{ monitoring_namespace }}"
+    create_namespace: false          # the namespace role already ensures it exists
+    values_files:
+      - "{{ prometheus_values_rendered_path }}"
+    atomic: true                     # keeps rollback-on-failure safety — this is orthogonal to the wait strategy below, not replaced by it
+    wait: true
+    timeout: "10m0s"
+  register: prometheus_helm_result
+
+# Supplementary check, not a replacement for `wait: true` above. On the real
+# Free-Tier-class kubeadm cluster, Helm's own --wait occasionally reports
+# success before every pod is genuinely serving traffic (slow image pulls on
+# small instances, CRD establishment lag). A retried, explicit kubectl wait
+# catches that gap with visible retry output instead of silently moving on.
+- name: Confirm all monitoring pods are genuinely Ready (retry-based, field-tested on the real cluster)
+  ansible.builtin.command: >
+    kubectl wait pod
+    --for=condition=Ready
+    --all
+    -n {{ monitoring_namespace }}
+    --timeout=300s
+  register: prometheus_pod_wait
+  changed_when: false
+  retries: 3
+  delay: 30
+  until: prometheus_pod_wait.rc == 0
+
+- name: Report Helm release status
+  ansible.builtin.debug:
+    msg: "kube-prometheus-stack release '{{ kube_prometheus_stack_release_name }}' status: {{ prometheus_helm_result.status.status | default('unchanged') }}"

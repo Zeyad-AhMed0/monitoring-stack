@@ -1,0 +1,24 @@
+---
+# ============================================================================
+# Role: alerts
+# Renders and applies the custom PrometheusRule containing every alert rule
+# for node health, workload health, and monitoring-stack self-health.
+# Applied via kubernetes.core.k8s (not Helm) since this is a standalone CRD
+# object, independent of any chart's lifecycle.
+# ============================================================================
+
+- name: Render alert rules from templates
+  ansible.builtin.template:
+    src: rules.yaml.j2
+    dest: "/tmp/{{ alerts_rule_name }}.yaml"
+    mode: "0644"
+
+- name: Apply PrometheusRule
+  kubernetes.core.k8s:
+    state: present
+    src: "/tmp/{{ alerts_rule_name }}.yaml"
+  register: alerts_apply_result
+
+- name: Report alert rules status
+  ansible.builtin.debug:
+    msg: "PrometheusRule '{{ alerts_rule_name }}' {{ 'applied/updated' if alerts_apply_result.changed else 'already up to date' }}"

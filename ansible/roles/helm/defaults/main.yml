@@ -1,0 +1,4 @@
+---
+# Inherits the actual repo list from group_vars/all.yml (helm_repositories),
+# so this role stays generic and reusable — it doesn't hardcode chart repos.
+helm_repo_update_always: true

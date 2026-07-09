@@ -1,0 +1,5 @@
+---
+alloy_mounts_varlog: true
+alloy_mounts_dockercontainers: true
+alloy_rbac_create: true
+alloy_toleration_control_plane: true

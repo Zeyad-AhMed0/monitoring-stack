@@ -1,0 +1,2 @@
+---
+alloy_values_rendered_path: "/tmp/alloy-values-{{ env_name | default('production') }}.yaml"

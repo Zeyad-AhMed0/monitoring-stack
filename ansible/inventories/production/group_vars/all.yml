@@ -1,0 +1,31 @@
+---
+# ============================================================================
+# Environment-specific overrides for production — merged on top of
+# ansible/group_vars/all.yml (which now carries the FIELD-CONFIRMED defaults
+# from the real cluster — see docs/CHANGELOG-v2.md).
+#
+# This file is intentionally much shorter than v1. In v1, this file assumed
+# production meant "bigger and more managed" (EBS storage, real Ingress,
+# generous retention) — that assumption was WRONG for this specific cluster,
+# which is a small Free-Tier kubeadm cluster with no cloud-provider
+# integration. Since the global defaults now already reflect that reality,
+# this file only needs to override the handful of things that are genuinely
+# different between "production" and "dev" on the SAME small cluster.
+# ============================================================================
+env_name: production
+
+monitoring_namespace: monitoring
+
+# Production keeps a slightly longer retention window than dev, since it's
+# the environment actually being demonstrated/graded — but NOT the old 15d/
+# 10GB assumption, which would not fit on a Free Tier node's disk headroom
+# alongside everything else running on the same cluster.
+prometheus_retention: "5d"
+prometheus_retention_size: "2500MB"
+
+loki_retention_period: "120h"   # 5 days, same reasoning as Prometheus above
+
+# Everything else (chart versions, resource requests/limits, storage class,
+# service types/NodePorts) is inherited unchanged from group_vars/all.yml —
+# there is currently only one real cluster, so "production" and "dev" differ
+# only in how much history you keep, not in how the stack is deployed.

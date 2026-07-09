@@ -1,0 +1,4 @@
+---
+grafana_wait_for_ready: true
+grafana_ready_timeout: 180
+grafana_datasource_check_enabled: true

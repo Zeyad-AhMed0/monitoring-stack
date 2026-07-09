@@ -1,0 +1,9 @@
+---
+verification_checks_enabled:
+  namespace: true
+  pods: true
+  pvcs: true
+  services: true
+  ingress: true
+  helm_releases: true
+  events: true

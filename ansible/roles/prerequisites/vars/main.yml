@@ -1,0 +1,5 @@
+---
+# Static, non-overridable facts about this role (as opposed to defaults/,
+# which holds values meant to be overridden per-environment).
+prerequisites_kubectl_url: "https://dl.k8s.io/release/{{ prerequisites_kubectl_version }}/bin/linux/amd64/kubectl"
+prerequisites_helm_install_script_url: "https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3"

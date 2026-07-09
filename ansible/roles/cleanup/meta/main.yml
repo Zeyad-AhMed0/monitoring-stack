@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  role_name: cleanup
+  description: Safely uninstalls the monitoring stack's Helm releases, with opt-in destructive namespace/PVC deletion
+  author: "بشمهندس زياد أحمد دردير"
+  license: MIT
+  min_ansible_version: "2.15"
+dependencies: []

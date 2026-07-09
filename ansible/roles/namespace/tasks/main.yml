@@ -1,0 +1,17 @@
+---
+# ============================================================================
+# Role: namespace
+# Ensures the monitoring namespace exists with consistent labels, using
+# kubernetes.core.k8s so state is declared (not scripted) and naturally
+# idempotent — re-running never errors even if the namespace already exists.
+# ============================================================================
+
+- name: Ensure monitoring namespace exists
+  kubernetes.core.k8s:
+    api_version: v1
+    kind: Namespace
+    name: "{{ monitoring_namespace }}"
+    state: present
+    definition:
+      metadata:
+        labels: "{{ namespace_labels }}"

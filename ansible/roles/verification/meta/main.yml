@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  role_name: verification
+  description: Read-only post-deployment verification of namespace, pods, PVCs, services, ingress, Helm releases, and events
+  author: "بشمهندس زياد أحمد دردير"
+  license: MIT
+  min_ansible_version: "2.15"
+dependencies: []

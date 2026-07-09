@@ -1,0 +1,48 @@
+---
+# ============================================================================
+# upgrade.yml — Safe upgrade of one or all Helm releases in the stack
+#
+# Usage (upgrade everything to versions currently set in group_vars):
+#   ansible-playbook -i inventories/production/hosts.ini playbooks/upgrade.yml
+#
+# Usage (upgrade only Prometheus stack, pinning a new version at runtime):
+#   ansible-playbook -i inventories/production/hosts.ini playbooks/upgrade.yml \
+#     --tags kube-prometheus-stack \
+#     -e kube_prometheus_stack_chart_version=63.0.0
+#
+# Each role's Helm task uses `helm upgrade --install --atomic`, so a failed
+# upgrade automatically rolls back — this playbook never leaves a release
+# half-upgraded.
+# ============================================================================
+- name: Upgrade Monitoring & Observability stack
+  hosts: management
+  become: false
+  gather_facts: true
+
+  pre_tasks:
+    - name: Record current Helm release state before upgrading (audit trail)
+      ansible.builtin.command: helm list -n {{ monitoring_namespace }} -o yaml
+      register: helm_state_before_upgrade
+      changed_when: false
+
+    - name: Show current release state
+      ansible.builtin.debug:
+        var: helm_state_before_upgrade.stdout
+
+  roles:
+    - role: helm
+      tags: [helm]
+    - role: prometheus
+      tags: [prometheus, kube-prometheus-stack]
+    - role: grafana
+      tags: [grafana]
+    - role: loki
+      tags: [loki]
+    - role: alloy
+      tags: [alloy]
+    - role: alertmanager
+      tags: [alertmanager]
+
+  post_tasks:
+    - role: verification
+      tags: [verification, verify]

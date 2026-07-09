@@ -1,0 +1,62 @@
+---
+# ============================================================================
+# Role: alloy
+# Renders values.yaml and installs/upgrades the Grafana Alloy Helm release
+# (log shipping: node-local container logs -> Loki push API).
+# Depends implicitly on Loki already being installed — the playbook order
+# in playbooks/monitoring.yml runs `loki` before `alloy` for this reason.
+# ============================================================================
+
+- name: Render Alloy values.yaml from templates
+  ansible.builtin.template:
+    src: values.yaml.j2
+    dest: "{{ alloy_values_rendered_path }}"
+    mode: "0600"
+
+- name: Install or upgrade Grafana Alloy
+  kubernetes.core.helm:
+    name: "{{ alloy_release_name }}"
+    chart_ref: "{{ alloy_chart_repo }}/{{ alloy_chart_name }}"
+    chart_version: "{{ alloy_chart_version }}"
+    release_namespace: "{{ monitoring_namespace }}"
+    create_namespace: false
+    values_files:
+      - "{{ alloy_values_rendered_path }}"
+    atomic: true
+    wait: true
+    timeout: "5m0s"
+  register: alloy_helm_result
+
+- name: Confirm all monitoring pods are genuinely Ready (retry-based, field-tested on the real cluster)
+  ansible.builtin.command: >
+    kubectl wait pod
+    --for=condition=Ready
+    --all
+    -n {{ monitoring_namespace }}
+    --timeout=300s
+  register: alloy_pod_wait
+  changed_when: false
+  retries: 3
+  delay: 30
+  until: alloy_pod_wait.rc == 0
+
+- name: Count expected DaemonSet pods (one per node)
+  kubernetes.core.k8s_info:
+    kind: Node
+  register: cluster_nodes
+
+- name: Count actual Alloy pods
+  kubernetes.core.k8s_info:
+    kind: Pod
+    namespace: "{{ monitoring_namespace }}"
+    label_selectors:
+      - "app.kubernetes.io/name=alloy"
+  register: alloy_pods
+
+- name: Warn if Alloy isn't running on every node
+  ansible.builtin.debug:
+    msg: >
+      WARNING: {{ alloy_pods.resources | length }} Alloy pods found vs
+      {{ cluster_nodes.resources | length }} nodes in the cluster.
+      Check tolerations if control-plane nodes are missing coverage.
+  when: alloy_pods.resources | length < cluster_nodes.resources | length

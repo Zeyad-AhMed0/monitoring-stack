@@ -1,0 +1,129 @@
+---
+# ============================================================================
+# Role: verification
+# Read-only. Checks namespace, pods, PVCs, services, ingress, Helm releases,
+# and recent events, then asserts overall health. Used standalone by
+# playbooks/verify.yml, and as the final step of playbooks/monitoring.yml
+# and playbooks/upgrade.yml.
+# ============================================================================
+
+- name: Check namespace exists
+  kubernetes.core.k8s_info:
+    kind: Namespace
+    name: "{{ monitoring_namespace }}"
+  register: verify_namespace
+  when: verification_checks_enabled.namespace
+
+- name: Assert namespace exists
+  ansible.builtin.assert:
+    that: verify_namespace.resources | length > 0
+    fail_msg: "Namespace {{ monitoring_namespace }} does not exist!"
+    success_msg: "Namespace {{ monitoring_namespace }} exists."
+  when: verification_checks_enabled.namespace
+
+- name: Gather all pods in the monitoring namespace
+  kubernetes.core.k8s_info:
+    kind: Pod
+    namespace: "{{ monitoring_namespace }}"
+  register: verify_pods
+  when: verification_checks_enabled.pods
+
+- name: Identify non-Running/non-Completed pods
+  ansible.builtin.set_fact:
+    verify_unhealthy_pods: "{{ verify_pods.resources | rejectattr('status.phase', 'in', ['Running', 'Succeeded']) | map(attribute='metadata.name') | list }}"
+  when: verification_checks_enabled.pods
+
+- name: Report pod health
+  ansible.builtin.debug:
+    msg: "{{ 'All pods healthy (' + (verify_pods.resources | length | string) + ' total)' if verify_unhealthy_pods | length == 0 else 'UNHEALTHY PODS: ' + verify_unhealthy_pods | join(', ') }}"
+  when: verification_checks_enabled.pods
+
+- name: Fail if unhealthy pods found and strict mode is on
+  ansible.builtin.fail:
+    msg: "Verification failed: unhealthy pods present: {{ verify_unhealthy_pods | join(', ') }}"
+  when:
+    - verification_checks_enabled.pods
+    - verify_unhealthy_pods | length > 0
+    - verification_fail_on_error
+
+- name: Gather all PVCs in the monitoring namespace
+  kubernetes.core.k8s_info:
+    kind: PersistentVolumeClaim
+    namespace: "{{ monitoring_namespace }}"
+  register: verify_pvcs
+  when: verification_checks_enabled.pvcs
+
+- name: Identify unbound PVCs
+  ansible.builtin.set_fact:
+    verify_unbound_pvcs: "{{ verify_pvcs.resources | rejectattr('status.phase', 'equalto', 'Bound') | map(attribute='metadata.name') | list }}"
+  when: verification_checks_enabled.pvcs
+
+- name: Report PVC health
+  ansible.builtin.debug:
+    msg: "{{ 'All PVCs Bound (' + (verify_pvcs.resources | length | string) + ' total)' if verify_unbound_pvcs | length == 0 else 'UNBOUND PVCs: ' + verify_unbound_pvcs | join(', ') }}"
+  when: verification_checks_enabled.pvcs
+
+- name: Fail if unbound PVCs found and strict mode is on
+  ansible.builtin.fail:
+    msg: "Verification failed: PVCs not Bound: {{ verify_unbound_pvcs | join(', ') }}"
+  when:
+    - verification_checks_enabled.pvcs
+    - verify_unbound_pvcs | length > 0
+    - verification_fail_on_error
+
+- name: Gather Services in the monitoring namespace
+  kubernetes.core.k8s_info:
+    kind: Service
+    namespace: "{{ monitoring_namespace }}"
+  register: verify_services
+  when: verification_checks_enabled.services
+
+- name: Report Services found
+  ansible.builtin.debug:
+    msg: "Services present: {{ verify_services.resources | map(attribute='metadata.name') | list | join(', ') }}"
+  when: verification_checks_enabled.services
+
+- name: Gather Ingress objects in the monitoring namespace
+  kubernetes.core.k8s_info:
+    kind: Ingress
+    namespace: "{{ monitoring_namespace }}"
+  register: verify_ingress
+  when: verification_checks_enabled.ingress
+
+- name: Report Ingress status
+  ansible.builtin.debug:
+    msg: "{{ 'No Ingress objects (expected if grafana_ingress_enabled is false)' if verify_ingress.resources | length == 0 else 'Ingress present: ' + (verify_ingress.resources | map(attribute='metadata.name') | list | join(', ')) }}"
+  when: verification_checks_enabled.ingress
+
+- name: Check Helm release status for each expected release
+  ansible.builtin.command: helm status {{ item }} -n {{ monitoring_namespace }} -o json
+  register: verify_helm_releases
+  changed_when: false
+  failed_when: false
+  loop: "{{ verification_expected_helm_releases }}"
+  loop_control:
+    label: "{{ item }}"
+  when: verification_checks_enabled.helm_releases
+
+- name: Report Helm release health
+  ansible.builtin.debug:
+    msg: "Release {{ item.item }}: {{ (item.stdout | from_json).info.status if item.rc == 0 else 'NOT FOUND / ERROR' }}"
+  loop: "{{ verify_helm_releases.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: verification_checks_enabled.helm_releases
+
+- name: Fetch recent cluster events for the monitoring namespace
+  ansible.builtin.command: kubectl get events -n {{ monitoring_namespace }} --sort-by=.lastTimestamp
+  register: verify_events
+  changed_when: false
+  when: verification_checks_enabled.events
+
+- name: Show recent events (last 20 lines)
+  ansible.builtin.debug:
+    msg: "{{ verify_events.stdout_lines[-20:] }}"
+  when: verification_checks_enabled.events and verify_events.stdout_lines | length > 0
+
+- name: Verification summary
+  ansible.builtin.debug:
+    msg: "=== Verification complete for namespace '{{ monitoring_namespace }}' — review output above for any WARNING/UNHEALTHY/UNBOUND markers ==="

@@ -1,0 +1,155 @@
+---
+# ============================================================================
+# GLOBAL DEFAULTS — shared across every environment.
+# Anything here can be overridden per-environment in:
+#   inventories/<env>/group_vars/all.yml
+# or per-host in:
+#   host_vars/<hostname>.yml
+# Ansible's variable precedence means inventory group_vars override this file
+# automatically — no special merging logic needed.
+# ============================================================================
+
+# --- Namespace ---
+monitoring_namespace: monitoring
+
+# --- Helm repositories ---
+helm_repositories:
+  - name: prometheus-community
+    url: https://prometheus-community.github.io/helm-charts
+  - name: grafana
+    url: https://grafana.github.io/helm-charts
+
+# --- Chart names & versions (pin explicitly — never trust "latest" in production) ---
+# v69.3.2 is the version confirmed field-working on the real kubeadm-on-EC2
+# cluster (teammate's validated deployment) — bumped from 62.7.0 for that
+# reason, not just to chase a newer number. See docs/CHANGELOG-v2.md.
+kube_prometheus_stack_chart_repo: prometheus-community
+kube_prometheus_stack_chart_name: kube-prometheus-stack
+kube_prometheus_stack_release_name: kps
+kube_prometheus_stack_chart_version: "69.3.2"
+
+loki_chart_repo: grafana
+loki_chart_name: loki
+loki_release_name: loki
+loki_chart_version: "6.16.0"
+
+alloy_chart_repo: grafana
+alloy_chart_name: alloy
+alloy_release_name: alloy
+alloy_chart_version: "0.12.0"
+
+# --- Storage ---
+# CONFIRMED on the real cluster: no EBS CSI driver / cloud-controller-manager
+# is installed (kubeadm + Calico only — see docs/CHANGELOG-v2.md). Dynamic
+# EBS provisioning is NOT available. Defaulting to local-path-provisioner
+# instead of silently running with no persistence at all (which is what the
+# teammate's initial validation deployment does — fine for a first smoke
+# test, not fine for real operation: a single Prometheus/Loki pod restart
+# would wipe all metrics/logs history).
+# If EBS CSI is installed later, override this back to "ebs-sc".
+storage_class_name: "local-path"
+
+# --- Prometheus ---
+# Resource values below are sized for a Free-Tier-class kubeadm cluster
+# (t2.micro/t3.micro nodes: 1 vCPU / 1GiB RAM each — NOT the old
+# request/limit numbers from v1, which assumed a more generous node size).
+# On a 1GiB node, the ORIGINAL 1Gi request + 2Gi limit for Prometheus alone
+# would starve every other pod on that node, including kubelet/kube-proxy
+# system pods. See docs/CHANGELOG-v2.md for the full sizing rationale.
+prometheus_replicas: 1
+prometheus_retention: "3d"          # was 15d — shorter retention = smaller PVC = fits Free Tier's ~30GB total EBS allowance across the whole account
+prometheus_retention_size: "1500MB"
+prometheus_storage_size: "3Gi"
+prometheus_cpu_request: "100m"
+prometheus_memory_request: "256Mi"
+prometheus_cpu_limit: "500m"
+prometheus_memory_limit: "512Mi"
+prometheus_cluster_label: "graduation-kubeadm-cluster"
+
+# --- Service exposure ---
+# CONFIRMED on the real cluster: no LoadBalancer/Ingress controller with
+# working cloud-provider integration exists yet (see docs/CHANGELOG-v2.md).
+# NodePort is therefore the only access method that currently works.
+# Ingress remains fully supported and becomes the default again the moment
+# `grafana_ingress_enabled: true` is set once an Ingress controller is
+# actually deployed — nothing below needs to change to make that switch.
+prometheus_service_type: "NodePort"
+prometheus_nodeport: 30090
+alertmanager_service_type: "NodePort"
+alertmanager_nodeport: 30093
+
+# --- Alertmanager ---
+# Alertmanager only stores silences/notification-log state — always small,
+# regardless of cluster size. Only trimmed slightly from v1 for Free Tier headroom.
+alertmanager_replicas: 1
+alertmanager_storage_size: "1Gi"
+alertmanager_cpu_request: "25m"
+alertmanager_memory_request: "32Mi"
+alertmanager_cpu_limit: "100m"
+alertmanager_memory_limit: "64Mi"
+
+# Alertmanager receivers — real secrets should come from Ansible Vault, not plain group_vars.
+# See docs/05-variables.md for how to vault-encrypt these.
+alertmanager_slack_webhook_url: "https://hooks.slack.com/services/REPLACE/WITH/YOUR_WEBHOOK"
+alertmanager_slack_channel_default: "#alerts-general"
+alertmanager_slack_channel_warning: "#alerts-warning"
+alertmanager_slack_channel_info: "#alerts-info"
+alertmanager_slack_channel_critical: "#alerts-critical"
+alertmanager_telegram_bridge_url: "http://alertmanager-telegram-bridge.monitoring.svc.cluster.local:9087/alert"
+alertmanager_email_to: "oncall-team@yourdomain.com"
+alertmanager_email_from: "alertmanager@yourdomain.com"
+alertmanager_smtp_host: "smtp.gmail.com:587"
+alertmanager_smtp_user: "alertmanager@yourdomain.com"
+alertmanager_smtp_password: "CHANGE_ME_VAULT_THIS"
+
+# --- Grafana ---
+grafana_admin_user: admin
+grafana_admin_password: "CHANGE_ME_VAULT_THIS"
+grafana_storage_size: "1Gi"
+grafana_cpu_request: "50m"
+grafana_memory_request: "64Mi"
+grafana_cpu_limit: "200m"
+grafana_memory_limit: "128Mi"
+grafana_ingress_enabled: false          # flip to true once a working Ingress controller exists — see prometheus_service_type note above for why NodePort is the current reality
+grafana_ingress_class: "nginx"
+grafana_ingress_host: "grafana.yourdomain.local"
+# CHANGED from ClusterIP to NodePort — matches what's actually reachable on
+# the real cluster today (teammate's validated deployment confirmed this;
+# see docs/CHANGELOG-v2.md). Port 30300 matches the teammate's deployment
+# exactly, so both of you can reach the same Grafana URL convention.
+grafana_service_type: "NodePort"
+grafana_nodeport: 30300
+grafana_dashboard_ids:
+  - id: 15761
+    name: "kubernetes-global"
+  - id: 15757
+    name: "kubernetes-pods"
+  - id: 1860
+    name: "node-exporter-full"
+
+# --- Loki ---
+loki_storage_size: "5Gi"
+loki_retention_period: "72h"        # was 336h (14d) — 3 days keeps chunk storage small enough for Free Tier EBS/disk headroom
+loki_cpu_request: "50m"
+loki_memory_request: "128Mi"
+loki_cpu_limit: "200m"
+loki_memory_limit: "256Mi"
+loki_ingestion_rate_mb: 4
+loki_ingestion_burst_size_mb: 8
+loki_service_type: "NodePort"       # matches the teammate's validated deployment — see docs/CHANGELOG-v2.md
+loki_nodeport: 30100
+
+# --- Alloy ---
+alloy_cpu_request: "25m"
+alloy_memory_request: "64Mi"
+alloy_cpu_limit: "150m"
+alloy_memory_limit: "128Mi"
+
+# --- Verification behavior ---
+verification_pod_ready_timeout: 300
+verification_pvc_bound_timeout: 120
+verification_fail_on_error: true
+
+# --- Cleanup behavior ---
+cleanup_delete_namespace: false
+cleanup_delete_pvcs: false

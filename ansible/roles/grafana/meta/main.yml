@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  role_name: grafana
+  description: Post-install Grafana readiness and datasource health verification
+  author: "بشمهندس زياد أحمد دردير"
+  license: MIT
+  min_ansible_version: "2.15"
+dependencies: []

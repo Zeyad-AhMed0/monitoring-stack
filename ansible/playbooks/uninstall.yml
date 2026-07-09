@@ -1,0 +1,33 @@
+---
+# ============================================================================
+# uninstall.yml — Cleanup / teardown of the Monitoring & Observability stack
+#
+# SAFETY: destructive actions (namespace deletion, PVC deletion) are OFF by
+# default. You must explicitly opt in:
+#
+#   ansible-playbook -i inventories/dev/hosts.ini playbooks/uninstall.yml \
+#     -e cleanup_delete_namespace=true \
+#     -e cleanup_delete_pvcs=true
+#
+# Without those flags, this playbook only runs `helm uninstall` for each
+# release and leaves the namespace/PVCs (and therefore your data) intact.
+# ============================================================================
+- name: Uninstall Monitoring & Observability stack
+  hosts: management
+  become: false
+  gather_facts: true
+
+  vars_prompt:
+    - name: confirm_uninstall
+      prompt: "Type 'yes' to confirm you want to uninstall the monitoring stack from {{ monitoring_namespace }}"
+      private: false
+
+  tasks:
+    - name: Abort if not confirmed
+      ansible.builtin.fail:
+        msg: "Uninstall aborted — confirmation not received."
+      when: confirm_uninstall | lower != 'yes'
+
+  roles:
+    - role: cleanup
+      tags: [cleanup]

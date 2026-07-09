@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  role_name: loki
+  description: Installs and manages the Loki Helm release for log aggregation
+  author: "بشمهندس زياد أحمد دردير"
+  license: MIT
+  min_ansible_version: "2.15"
+dependencies: []

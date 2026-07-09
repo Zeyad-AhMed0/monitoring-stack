@@ -1,0 +1,37 @@
+---
+# ============================================================================
+# Role: dashboards
+# Downloads each dashboard JSON from grafana.com and applies it as a
+# ConfigMap labeled grafana_dashboard=1 — the kube-prometheus-stack chart's
+# sidecar (enabled in the prometheus role's values.yaml.j2) auto-loads any
+# ConfigMap with this label within ~1 minute, no manual Grafana UI import
+# needed, and it survives `helm upgrade` since it's a separate object.
+# ============================================================================
+
+- name: Download dashboard JSON from grafana.com
+  ansible.builtin.get_url:
+    url: "https://grafana.com/api/dashboards/{{ item.id }}/revisions/latest/download"
+    dest: "/tmp/dashboard-{{ item.name }}.json"
+    mode: "0644"
+  loop: "{{ grafana_dashboard_ids }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: dashboards_import_enabled
+
+- name: Apply dashboard ConfigMaps
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: "dashboard-{{ item.name }}"
+        namespace: "{{ monitoring_namespace }}"
+        labels:
+          grafana_dashboard: "1"
+      data:
+        "{{ item.name }}.json": "{{ lookup('file', '/tmp/dashboard-' + item.name + '.json') }}"
+  loop: "{{ grafana_dashboard_ids }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: dashboards_import_enabled
