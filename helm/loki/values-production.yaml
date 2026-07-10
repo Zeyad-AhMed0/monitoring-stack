@@ -1,38 +1,48 @@
 # ============================================================================
-# Loki — Production values (kubeadm on EC2, single-binary / SimpleScalable-lite)
+# Loki — Production values (kubeadm on EC2, single-binary / filesystem storage)
 # Chart: grafana/loki
 # Namespace: monitoring
 # ============================================================================
-# Using SingleBinary deployment mode: simplest, appropriate for a graduation
-# project's log volume. Real multi-team production would use the distributed
-# (microservices) deployment mode — noted where relevant.
 
 loki:
-  auth_enabled: false     # No multi-tenancy needed for a single cluster/team — simplifies every other config
+  auth_enabled: false
 
   commonConfig:
-    replication_factor: 1  # Single replica; set to 3 only in a distributed, multi-node Loki deployment
+    replication_factor: 1
 
   storage:
-    type: filesystem        # Chunks/index stored on the PVC below, not S3 — simplest for a self-managed cluster with no S3 bucket set up
-    # For real production, prefer: type: s3, with an actual S3 bucket + IAM policy — durable and infinitely scalable
+    type: filesystem
+
+  schemaConfig:
+    configs:
+      - from: "2024-01-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
 
   limits_config:
-    retention_period: 336h        # 14 days — logs older than this are deleted by the compactor
-    ingestion_rate_mb: 8          # Per-tenant ingestion cap (MB/s) — prevents one noisy app from starving Loki
+    retention_period: 336h
+    ingestion_rate_mb: 8
     ingestion_burst_size_mb: 16
     max_query_series: 5000
-    reject_old_samples: true      # Drops log lines with timestamps older than max_lookback below — protects against clock-skew floods
+    reject_old_samples: true
     reject_old_samples_max_age: 168h
 
   compactor:
-    retention_enabled: true       # Must be explicitly enabled or retention_period above does nothing
+    retention_enabled: true
     delete_request_store: filesystem
 
+
+# Single binary mode
 deploymentMode: SingleBinary
+
 
 singleBinary:
   replicas: 1
+
   resources:
     requests:
       cpu: 200m
@@ -40,24 +50,34 @@ singleBinary:
     limits:
       cpu: 500m
       memory: 1Gi
-  persistence:
-    enabled: true
-    storageClass: ebs-sc     # CHANGE to your confirmed StorageClass
-    # FALLBACK: storageClass: local-path
-    size: 20Gi                # Sized for ~14 days retention at graduation-project log volume; grow if ingestion is heavier
 
-# Disable the microservices-mode components since we're using SingleBinary —
-# leaving these enabled alongside SingleBinary wastes resources and can conflict
+  # Store data inside pod filesystem (no PVC)
+  persistence:
+    enabled: false
+
+  extraVolumes:
+    - name: storage
+      emptyDir: {}
+  extraVolumeMounts:
+    - name: storage
+      mountPath: /var/loki
+
+# Disable distributed components
 backend:
   replicas: 0
+
 read:
   replicas: 0
+
 write:
   replicas: 0
 
+
+# Gateway for Grafana / Alloy access
 gateway:
-  enabled: true      # nginx gateway in front of Loki — this is what Grafana's datasource URL points to (kps-loki-gateway)
+  enabled: true
   replicas: 1
+
   resources:
     requests:
       cpu: 50m
@@ -66,5 +86,15 @@ gateway:
       cpu: 100m
       memory: 128Mi
 
+
+# Disable test pod
 test:
-  enabled: false      # Skip Loki's built-in Helm test pod — not needed for this deployment
+  enabled: false
+
+
+# Disable caches to reduce memory usage on small EC2 nodes
+chunksCache:
+  enabled: false
+
+resultsCache:
+  enabled: false

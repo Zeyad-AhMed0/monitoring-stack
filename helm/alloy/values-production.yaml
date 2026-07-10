@@ -1,5 +1,5 @@
 # ============================================================================
-# Grafana Alloy — Production values (log shipping: Pods -> Loki)
+# Grafana Alloy — Production values (Kubernetes Pods -> Loki)
 # Chart: grafana/alloy
 # Namespace: monitoring
 # ============================================================================
@@ -7,13 +7,13 @@
 alloy:
   configMap:
     content: |
-      // Discovers every pod on the node via the Kubernetes API
+      // Discover all Kubernetes pods
       discovery.kubernetes "pods" {
         role = "pod"
       }
 
-      // Filters discovery down to only pods actually scheduled on THIS node,
-      // since Alloy runs as a DaemonSet and should only read local log files
+
+      // Add useful Kubernetes labels
       discovery.relabel "pods" {
         targets = discovery.kubernetes.pods.targets
 
@@ -21,53 +21,72 @@ alloy:
           source_labels = ["__meta_kubernetes_namespace"]
           target_label  = "namespace"
         }
+
         rule {
           source_labels = ["__meta_kubernetes_pod_name"]
           target_label  = "pod"
         }
+
         rule {
           source_labels = ["__meta_kubernetes_pod_container_name"]
           target_label  = "container"
         }
+
         rule {
           source_labels = ["__meta_kubernetes_pod_node_name"]
           target_label  = "node"
         }
       }
 
-      // Tails the actual container log files on the node's filesystem
-      loki.source.kubernetes "pods" {
-        targets    = discovery.relabel.pods.output
-        forward_to = [loki.write.default.receiver]
+
+      // Read Kubernetes container logs from node filesystem
+      loki.source.file "pod_logs" {
+        targets = [
+          {
+            __path__ = "/var/log/pods/*/*/*.log",
+          },
+        ]
+
+        forward_to = [
+          loki.write.default.receiver,
+        ]
       }
 
-      // Pushes batched log lines to the Loki gateway Service
+
+      // Send logs to Loki
       loki.write "default" {
         endpoint {
           url = "http://loki-gateway.monitoring.svc.cluster.local/loki/api/v1/push"
-          // CHANGE the host above to match whatever your Loki release/gateway Service is actually named
         }
       }
 
-  # Mounts required to read container logs and the CRI runtime's metadata
+
+  # Mount node log directories
   mounts:
     varlog: true
     dockercontainers: true
+
 
   resources:
     requests:
       cpu: 100m
       memory: 128Mi
+
     limits:
       cpu: 300m
       memory: 256Mi
 
+
+# Run Alloy on every node
 controller:
-  type: daemonset       # Must be DaemonSet — Alloy needs to run on every node to read that node's local log files
+  type: daemonset
+
   tolerations:
-    - key: node-role.kubernetes.io/control-plane   # So control-plane pod logs are collected too
+    - key: node-role.kubernetes.io/control-plane
       operator: Exists
       effect: NoSchedule
 
+
+# Permissions for Kubernetes discovery
 rbac:
-  create: true           # Alloy needs ClusterRole read access to Pods/Nodes for the discovery.kubernetes block above
+  create: true

@@ -3,21 +3,23 @@
 # Chart: prometheus-community/kube-prometheus-stack
 # Namespace: monitoring
 # ============================================================================
-# Every field below has an inline comment explaining WHY it's set this way.
-# Lines marked FALLBACK apply only if no AWS cloud-provider/EBS CSI is present.
 
 fullnameOverride: "kps"
 
 # ---------------------------------------------------------------------------
-# Prometheus server
+# Prometheus
 # ---------------------------------------------------------------------------
 prometheus:
-  prometheusSpec:
-    replicas: 1                    # Single replica is fine for a graduation project; 2+ needs Thanos/remote-write for HA dedup
-    retention: 15d                 # How long metrics live on disk before deletion — 15 days balances disk usage vs. history
-    retentionSize: "10GB"          # Hard cap so Prometheus self-evicts old blocks instead of filling the PVC to 100%
+  service:
+    type: NodePort
+    nodePort: 30090
 
-    resources:                     # Prevents Prometheus from starving other pods, and gets it evicted (not OOM-killing the node) if it misbehaves
+  prometheusSpec:
+    replicas: 1
+    retention: 15d
+    retentionSize: "10GB"
+
+    resources:
       requests:
         cpu: 500m
         memory: 1Gi
@@ -25,31 +27,28 @@ prometheus:
         cpu: 1
         memory: 2Gi
 
-    storageSpec:                   # Without this, Prometheus uses emptyDir — all metrics lost on pod restart
-      volumeClaimTemplate:
-        spec:
-          storageClassName: ebs-sc # CHANGE to your confirmed StorageClass name (see 04-cluster-validation.md)
-          # FALLBACK: storageClassName: local-path
-          accessModes: ["ReadWriteOnce"]
-          resources:
-            requests:
-              storage: 20Gi
+    # No Persistent Volume (emptyDir)
+    storageSpec: {}
 
-    serviceMonitorSelectorNilUsesHelmValues: false  # Lets Prometheus auto-discover ServiceMonitors from ANY namespace, not just ones with a specific Helm label — needed since your app pods live in other namespaces
+    serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
-    ruleSelectorNilUsesHelmValues: false            # Same, but for PrometheusRule CRDs (our custom-alert-rules.yaml)
+    ruleSelectorNilUsesHelmValues: false
 
-    additionalScrapeConfigs: []    # Reserved for scraping targets that can't use a ServiceMonitor (rare — keep empty unless needed)
+    additionalScrapeConfigs: []
 
     externalLabels:
-      cluster: "graduation-kubeadm-cluster"   # Tags every metric with the cluster name — useful once you query from Grafana and later if you ever federate multiple clusters
+      cluster: "graduation-kubeadm-cluster"
 
+# ---------------------------------------------------------------------------
+# Alertmanager
+# ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 # Alertmanager
 # ---------------------------------------------------------------------------
 alertmanager:
   alertmanagerSpec:
-    replicas: 1                    # 1 is enough for a single small cluster; 3 with gossip protocol is the real HA pattern
+    replicas: 1
+
     resources:
       requests:
         cpu: 100m
@@ -57,33 +56,49 @@ alertmanager:
       limits:
         cpu: 200m
         memory: 256Mi
-    storage:
-      volumeClaimTemplate:
-        spec:
-          storageClassName: ebs-sc
-          # FALLBACK: storageClassName: local-path
-          accessModes: ["ReadWriteOnce"]
-          resources:
-            requests:
-              storage: 2Gi          # Alertmanager only stores silences/notification-log state — small volume is enough
 
-  # The actual routing config (receivers, routes) lives in alertmanager/alertmanager-config.yaml
-  # and is applied as a separate Secret — see 09-alerting.md
-  config: {}
+    storage: {}
+
+  config:
+    global:
+      smtp_smarthost: "smtp.gmail.com:587"
+      smtp_from: "ahmddrdyralshmsy@gmail.com"
+      smtp_auth_username: "ahmddrdyralshmsy@gmail.com"
+      smtp_auth_password: "yehverhcvhyndony"
+      smtp_require_tls: true
+
+    route:
+      receiver: gmail
+      group_by:
+        - namespace
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 12h
+
+      routes:
+        - matchers:
+            - alertname = "Watchdog"
+          receiver: "null"
+
+    receivers:
+      - name: gmail
+        email_configs:
+          - to: "elshamsy79@gmail.com"
+            send_resolved: true
+
+      - name: "null"
 
 # ---------------------------------------------------------------------------
 # Grafana
 # ---------------------------------------------------------------------------
 grafana:
   enabled: true
-  adminPassword: "CHANGE_ME_STRONG_PASSWORD"   # Move to a Kubernetes Secret in real use — see 10-security.md
+
+  adminUser: admin
+  adminPassword: admin123
 
   persistence:
-    enabled: true                  # Without this, dashboards/users reset every pod restart
-    storageClassName: ebs-sc
-    # FALLBACK: storageClassName: local-path
-    accessModes: ["ReadWriteOnce"]
-    size: 5Gi
+    enabled: false
 
   resources:
     requests:
@@ -93,26 +108,27 @@ grafana:
       cpu: 300m
       memory: 384Mi
 
+  service:
+    type: NodePort
+    nodePort: 30300
+
   ingress:
-    enabled: false     # Left false here on purpose — enabled and configured in 08-grafana-dashboards.md once Ingress controller/DNS decision is finalized
+    enabled: false
 
   sidecar:
     dashboards:
-      enabled: true                # Auto-loads any ConfigMap labeled grafana_dashboard=1 as a dashboard — no manual import needed
+      enabled: true
       label: grafana_dashboard
-      searchNamespace: ALL         # Lets dashboards be defined in any namespace, not just monitoring
-    datasources:
-      enabled: true                # Auto-loads datasource ConfigMaps the same way — used to wire Loki in automatically (07/08)
+      searchNamespace: ALL
 
-  additionalDataSources:
-    - name: Loki
-      type: loki
-      url: http://kps-loki-gateway.monitoring.svc.cluster.local
-      access: proxy
-      isDefault: false
+    datasources:
+      enabled: true
+
+# هنضيف Loki بعد ما نثبته
+  additionalDataSources: []
 
 # ---------------------------------------------------------------------------
-# node-exporter (DaemonSet — one per node)
+# Node Exporter
 # ---------------------------------------------------------------------------
 nodeExporter:
   enabled: true
@@ -125,8 +141,13 @@ prometheus-node-exporter:
     limits:
       cpu: 100m
       memory: 50Mi
-  tolerations:                     # Ensures node-exporter also runs on control-plane nodes (normally tainted NoSchedule) so you get metrics from them too
+
+  tolerations:
     - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
+    - key: node-role.kubernetes.io/master
       operator: Exists
       effect: NoSchedule
 
@@ -146,13 +167,16 @@ kube-state-metrics:
       memory: 128Mi
 
 # ---------------------------------------------------------------------------
-# Components you likely don't need (kubeadm has no managed control plane to scrape this way)
+# Control Plane Components
 # ---------------------------------------------------------------------------
 kubeControllerManager:
-  enabled: false   # kubeadm control-plane components run as static pods, not Services — enable + configure endpoints manually if you want this later
+  enabled: false
+
 kubeScheduler:
   enabled: false
+
 kubeEtcd:
   enabled: false
+
 kubeProxy:
-  enabled: true    # kube-proxy runs on kubeadm by default and IS scrapeable — keep enabled
+  enabled: true
